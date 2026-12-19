@@ -1,55 +1,86 @@
-function [t_out, phi, K] = simulate_kuramoto(modelStruct, y0, T, dt, opts)
-%SIMULATE_KURAMOTO Integrate the Kuramoto model on [0, T] sampled at dt.
-%
-%   [t_out, phi, K] = SIMULATE_KURAMOTO(modelStruct, y0, T, dt)
-%   [t_out, phi, K] = SIMULATE_KURAMOTO(modelStruct, y0, T, dt, opts)
-%
-%   INPUTS
-%       modelStruct : parameter struct for kuramoto_rhs (must contain N)
-%       y0          : initial state [phi0; K0(:)] of length N + N^2
-%       T           : final time (scalar, T > 0)
-%       dt          : sample time (scalar, 0 < dt <= T)
-%       opts        : (optional) odeset options; defaults to
-%                     RelTol=1e-6, AbsTol=1e-8
-%
-%   OUTPUTS
-%       t_out : 1 x Ns time vector (starts at 0, ends exactly at T)
-%       phi   : N x Ns matrix of phases (row i, column k = phi_i(t_k))
-%       K     : N x N x Ns tensor of coupling matrices (K(:,:,k) = K(t_k))
-%
-%   NOTES
-%   - The solver's internal step size is chosen adaptively by ode15s; dt
-%     only sets the OUTPUT sampling. This is the right interpretation for
-%     "sample time" in an ODE context.
-%   - tspan is forced to include T exactly even if T is not a multiple
-%     of dt; the last sample is therefore at t = T, and the last interval
-%     may be shorter than dt.
-%   - If dt is very small and T is large, memory can grow as N^2 * Ns.
-%     In that case pass dt_coarse and interpolate, or subsample afterwards.
-%   - If you find ode15s slow because of many forced output points,
-%     integrate with tspan = [0 T] and interp1 the result onto 0:dt:T
-%     (shown in the "faster variant" below).
 
-    if nargin < 5 || isempty(opts)
-        opts = odeset('RelTol', 1e-6, 'AbsTol', 1e-8);
-    end
+function [t_out, phi, K] = simulate_kuramoto(modelStruct, y0, T, dt)
+%SIMULATE_KURAMOTO Integrate stochastic Kuramoto model
+% using the Euler-Maruyama method.
+%
+% INPUTS
+%   modelStruct : parameter struct for kuramoto_rhs (contains N)
+%   y0          : initial state [phi0; K0(:)]
+%   T           : final simulation time
+%   dt          : integration time step
+%   opts        : retained for compatibility (unused)
+%
+% OUTPUTS
+%   t_out : 1 x Ns time vector
+%   phi   : N x Ns phase matrix
+%   K     : N x N x Ns coupling tensor
+%
+% NOISE PARAMETERS
+%   modelStruct.sigma_phi : additive Gaussian noise amplitude
+%                           for phases
+%   modelStruct.sigma_K   : additive Gaussian noise amplitude
+%                           for coupling coefficients
+%
+% SDE:
+%   dphi = f_phi dt + sigma_phi dW_phi
+%   dK   = f_K dt   + sigma_K dW_K
 
     N = modelStruct.N;
 
-    % ---- Build output time vector that ends exactly at T ----
-    if dt <= 0 || T <= 0
-        error('T and dt must be positive scalars.');
-    end
-    t_out = 0:dt:T;
-    if t_out(end) < T
-        t_out(end+1) = T;          % force exact endpoint
+    sigma_phi = modelStruct.sigma_phi;
+    sigma_K   = modelStruct.sigma_K;
+
+    if T <= 0 || dt <= 0
+        error('T and dt must be positive.');
     end
 
-    % ---- Integrate ----
-    [t_out, y] = ode15s(@(t,y) kuramoto_rhs(t,y,modelStruct), ...
-                        t_out, y0, opts);
+    if sigma_phi < 0 || sigma_K < 0
+        error('Noise amplitudes must be nonnegative.');
+    end
 
-    % ---- Reshape to (N, Ns) and (N, N, Ns) ----
-    phi = y(:, 1:N).';                                  % N   x Ns
-    K   = reshape(y(:, N+1:end).', [N, N, size(y,1)]);   % N x N x Ns
+    y0 = y0(:);
+
+    if numel(y0) ~= N + N^2
+        error('y0 must have length N + N^2.');
+    end
+
+    % ---- Construct time vector ----
+    nSteps = ceil(T/dt);
+
+    t_out = min((0:nSteps)*dt, T);
+    t_out(end) = T;
+
+    Ns = length(t_out);
+
+    % ---- Allocate solution ----
+    y = zeros(Ns, N + N^2);
+    y(1,:) = y0.';
+
+    % ---- Euler-Maruyama integration ----
+    for k = 1:Ns-1
+
+        h = t_out(k+1) - t_out(k);
+
+        % Deterministic drift
+        drift = kuramoto_rhs(t_out(k), y(k,:).', modelStruct);
+
+        % Independent additive Gaussian noise
+        dW_phi = sqrt(h) * randn(N,1);
+        dW_K   = sqrt(h) * randn(N^2,1);
+
+        % Combined stochastic increment
+        noise = [sigma_phi * dW_phi;
+                 sigma_K   * dW_K];
+
+        % Euler-Maruyama update
+        y(k+1,:) = (y(k,:).' + h*drift + noise).';
+
+    end
+
+    % ---- Extract phases and coupling matrices ----
+    phi = y(:,1:N).';
+
+    K = reshape(y(:,N+1:end).', ...
+                [N, N, Ns]);
+
 end

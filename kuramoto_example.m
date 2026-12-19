@@ -18,6 +18,8 @@ modelStruct.alpha  = 1;                       % adaptation amplitude
 modelStruct.eps    = 1;                    % slow adaptation rate
 modelStruct.F      = @(d) sin(d);             % Kuramoto coupling
 modelStruct.G      = @(d) cos(d);             % Hebbian adaptation
+modelStruct.sigma_phi = 0.1;                  % std of phi noise
+modelStruct.sigma_K = 0.1;                    % std of K noise
 modelStruct.adaptive = true;                  % K evolves
 
 %% ---- Initial state ----
@@ -31,11 +33,8 @@ y0   = [phi0; K0(:)];                         % pack state vector
 T  = 500;                                    % final time (eps*T ~ 4 slow units)
 dt = 2;                                      % output sample time
 
-opts = odeset('RelTol', 1e-6, 'AbsTol', 1e-8, ...
-              'MaxStep', 0.05);               % cap step to resolve slow dynamics
-
 tic;
-[t, phi, K] = simulate_kuramoto(modelStruct, y0, T, dt, opts);
+[t, phi, K] = simulate_kuramoto(modelStruct, y0, T, dt);
 fprintf('Integration done in %.2fs: %d samples, phi is %dx%d, K is %dx%dx%d\n', ...
         toc, numel(t), size(phi,1), size(phi,2), size(K,1), size(K,2), size(K,3));
 
