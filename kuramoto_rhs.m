@@ -68,7 +68,7 @@ function [dydt] = kuramoto_rhs(~, states, modelStruct)
     % ---- Phase dynamics (vectorized) ----
     % Note: phi' - phi gives D(i,j) = phi_j - phi_i. See the sign
     % convention note in the help block above.
-    dphi = modelStruct.omega + (1/N) * sum( K .* modelStruct.F(phi' - phi), 2 );
+    dphi = modelStruct.omega + (1/N) * sum( K .* modelStruct.F(phi' - phi), 2 ) + modelStruct.sigma_phi * randn(N,1);
 
     % ---- Coupling dynamics (vectorized) ----
     if modelStruct.adaptive
@@ -76,7 +76,7 @@ function [dydt] = kuramoto_rhs(~, states, modelStruct)
         % target value toward which K_ij relaxes on the slow time scale
         % 1/eps. With G = cos, in-phase pairs strengthen (target = alpha)
         % and out-of-phase pairs weaken (target = -alpha).
-        dK = modelStruct.eps * ( modelStruct.alpha * modelStruct.G(phi - phi') - K );
+        dK = modelStruct.eps * ( modelStruct.alpha * modelStruct.G(phi - phi') - K ) + modelStruct.sigma_K * randn(N);
     else
         % Frozen-coupling limit: K is a fixed parameter, not a state
         dK = zeros(N);
